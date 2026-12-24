@@ -4,7 +4,7 @@ NepTune Relay is a small Android foreground-service app that gives iPhone Safari
 
 ## Use it
 
-1. Install the APK from the `NepTune Relay Android` Actions artifact.
+1. Confirm the Android phone supports ARM64 (current Android phones normally do), then install the APK from the `NepTune Relay Android` Actions artifact.
 2. Connect the Android phone to the Wi-Fi you want YouTube to see, plug it into power, and open the app.
 3. Tap **Start relay**. Allow its ongoing notification and, if prompted, exclude it from battery optimization.
 4. On the iPhone, scan the app's QR code and open the link in Safari.
@@ -25,9 +25,9 @@ This does not unlock private YouTube libraries or account data. The Vercel proxy
 
 Requires JDK 17, Android SDK platform/build tools 35, Go 1.27.4, and internet access.
 
-The workflow `.github/workflows/relay-android.yml` builds the installable debug APK. It fetches cloudflared at pinned commit `735442ba3f83806cb7e9c350d94b1b3904de1638` (2026.12.0), applies the Android DNS resolver hook in `cloudflared/neptune_android_dns.go`, builds Android ARMv7 and ARM64 executables, includes the dependency license texts in APK assets, runs Gradle tests/lint, and uploads the APK artifact for 30 days.
+The workflow `.github/workflows/relay-android.yml` builds the installable debug APK. It fetches cloudflared at pinned commit `735442ba3f83806cb7e9c350d94b1b3904de1638` (2026.12.0), applies the Android DNS resolver hook in `cloudflared/neptune_android_dns.go`, builds an ARM64 Android executable, includes the dependency license texts in APK assets, runs Gradle tests/lint, and uploads the APK artifact for 30 days.
 
-For a local Gradle build, build the same pinned cloudflared binary for the Android ABI(s) into `app/src/main/jniLibs/<abi>/libcloudflared.so` first, then run:
+For a local Gradle build, build the same pinned cloudflared binary for ARM64 into `app/src/main/jniLibs/arm64-v8a/libcloudflared.so` first, then run:
 
 ```sh
 ./gradlew testDebugUnitTest lintDebug assembleDebug
