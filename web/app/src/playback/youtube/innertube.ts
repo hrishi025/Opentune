@@ -2,6 +2,7 @@ import type { Innertube, Types } from 'youtubei.js/web';
 import type { YtFetchParams } from '@opentune/shared/bridge';
 import { getBridge } from '@/extension/bridge';
 import { ensureYtAuth, identityOf, noteMusicIdentity } from '@/extension/useYtAuth';
+import { config } from '@/config';
 import { trackLog } from '../trackLog';
 
 /**
@@ -87,6 +88,18 @@ async function simpleRequestFetch(input: RequestInfo | URL, init?: RequestInit):
     body = await request.text();
   }
   if (body != null) headers.set('Content-Type', 'text/plain;charset=UTF-8');
+
+  if (getBridge()?.transport === 'backend') {
+    const proxy = new URL('/api/proxy/youtube', config.safariApiUrl);
+    proxy.searchParams.set('url', url.toString());
+    return fetch(proxy, {
+      method,
+      headers,
+      body: body ?? null,
+      signal: init?.signal ?? request?.signal ?? null,
+      credentials: 'omit',
+    });
+  }
 
   return fetch(url, {
     method,
@@ -185,4 +198,3 @@ async function create(fetch: typeof globalThis.fetch = simpleRequestFetch): Prom
     throw error;
   }
 }
-

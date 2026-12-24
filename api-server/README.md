@@ -1,187 +1,43 @@
-# Opentune API Server
+# Opentune Safari Proxy
 
-Backend API server for Opentune web player - enables iOS Safari support by proxying YouTube Music API requests.
+This small API is an anonymous transport proxy for the web player on iOS Safari. It forwards the YouTube requests the player already makes and streams `googlevideo.com` media responses with byte-range support.
 
-## What This Does
+## Privacy and scope
 
-This server acts as a replacement for the Chrome/Firefox extension for browsers that can't install extensions (like iOS Safari). It:
+- Guest mode only: it does not sign in to Google or access a user's library, likes, or private playlists.
+- It never accepts, stores, or forwards Google cookies, passwords, or authorization tokens.
+- It only forwards HTTPS requests to a narrow set of YouTube player/API paths and Google video hosts.
+- The browser origin allowlist is configured with `ALLOWED_ORIGINS`; the default is the `hrishi025.github.io` Pages origin and local Vite development.
+- The production endpoint is public for the Pages app. CORS and an Origin check are not authentication; non-browser clients can spoof an Origin header.
+- Requests and media URLs pass through the proxy, so the proxy operator can observe those requests. Google may block data-center traffic or change the undocumented endpoints at any time.
 
-1. **Handles YouTube Music authentication** - Stores user cookies securely
-2. **Signs requests** - Computes SAPISIDHASH like the extension does
-3. **Adds headers** - Adds Origin/Referer headers to bypass CORS
-4. **Proxies requests** - Forwards requests to YouTube and returns responses
-5. **Streams audio** - Proxies audio streams from googlevideo.com
+Do not add a cookie-upload or manual-cookie sign-in flow to this service.
 
-## Architecture
+## Run locally
 
-```
-iOS Safari (Web Player)
-    ↓ HTTPS requests
-Your Backend Server (this)
-    ↓ HTTP with proper headers
-YouTube Music API
-```
-
-## Installation
-
-```bash
-cd api-server
+```sh
 npm install
-```
-
-## Configuration
-
-Copy `.env.example` to `.env` and configure:
-
-```bash
 cp .env.example .env
-```
-
-Edit `.env`:
-- `PORT`: Server port (default: 3001)
-- `ALLOWED_ORIGINS`: Comma-separated list of allowed origins
-- `SESSION_SECRET`: Secret for encrypting sessions (change in production)
-
-## Running
-
-Development:
-```bash
 npm run dev
 ```
 
-Production:
-```bash
-npm run build
-npm start
+The app is configured for the deployed API URL by default. For local Safari testing, set `VITE_SAFARI_API_URL` in the web app's build environment to the reachable HTTPS URL for this server. A phone cannot reach a developer machine's `localhost`; use a trusted HTTPS tunnel only if you understand that its operator can see proxy traffic.
+
+Check `http://localhost:3001/health` for the anonymous mode status. The YouTube proxy rejects requests without an allowed browser `Origin`.
+
+## Deploy to Vercel
+
+From this directory:
+
+```sh
+vercel
+vercel --prod
 ```
 
-## API Endpoints
+The Vercel project must allow public production requests; keep Deployment Protection on preview deployments and off for production URLs. Set `ALLOWED_ORIGINS` in the Vercel project if the web player's origin changes. The site uses `VITE_SAFARI_API_URL` at build time, so update the web build variable if the API URL changes. Consider Vercel usage alerts because this public proxy can consume function and bandwidth quota.
 
-### Authentication
-
-#### POST /api/auth/session
-Create a new session.
-
-**Response:**
-```json
-{
-  "sessionId": "abc123..."
-}
-```
-
-#### POST /api/auth/youtube/cookies
-Store YouTube cookies after sign-in.
-
-**Request:**
-```json
-{
-  "sessionId": "abc123...",
-  "cookies": {
-    "SAPISID": "value",
-    "SID": "value",
-    "__Secure-3PSID": "value"
-  },
-  "authUser": "0"
-}
-```
-
-#### DELETE /api/auth/session/:sessionId
-Delete a session (sign out).
-
-### YouTube API
-
-#### GET /api/youtube/search
-Search YouTube Music.
-
-**Query params:**
-- `query`: Search query
-- `sessionId`: User session ID
-
-#### GET /api/youtube/video/:videoId
-Get video details.
-
-**Query params:**
-- `sessionId`: User session ID
-
-#### GET /api/youtube/auth/status
-Check authentication status.
-
-**Query params:**
-- `sessionId`: User session ID
-
-### Streaming
-
-#### GET /api/stream
-Proxy audio stream.
-
-**Query params:**
-- `url`: Audio stream URL (from googlevideo.com)
-- `sessionId`: User session ID
-
-## Integration with Web Player
-
-The web player needs to be modified to:
-
-1. Detect if extension is available
-2. If not (iOS Safari), use backend API instead
-3. Store session ID from backend
-4. Make API calls to backend instead of extension
-
-Example bridge implementation:
-
-```typescript
-class BackendBridge {
-  constructor(private apiUrl: string, private sessionId: string) {}
-  
-  async search(query: string) {
-    const response = await fetch(`${this.apiUrl}/api/youtube/search?query=${encodeURIComponent(query)}&sessionId=${this.sessionId}`);
-    return response.json();
-  }
-}
-```
-
-## Deployment
-
-### Vercel (Recommended)
-
-1. Install Vercel CLI: `npm i -g vercel`
-2. Run: `vercel`
-3. Follow the prompts
-
-### Railway
-
-1. Install Railway CLI: `npm i -g railway`
-2. Run: `railway login`
-3. Run: `railway up`
-
-### Render
-
-1. Push code to GitHub
-2. Connect repository to Render
-3. Deploy as web service
-
-## Security Notes
-
-- In production, use Redis or a database for session storage
-- Use HTTPS in production
-- Set strong SESSION_SECRET
-- Implement rate limiting
-- Add input validation
-- Consider implementing proper OAuth flow instead of manual cookie extraction
+After deployment, `GET /health` should return JSON with `"status":"ok"` and `"mode":"anonymous"`.
 
 ## Limitations
 
-- Currently uses manual cookie extraction (users must copy cookies)
-- In production, implement proper OAuth flow
-- Session storage is in-memory (use Redis in production)
-- No rate limiting (add in production)
-
-## Future Improvements
-
-- [ ] Implement proper OAuth 2.0 flow for YouTube Music
-- [ ] Add Redis for session storage
-- [ ] Add rate limiting
-- [ ] Add request logging
-- [ ] Implement lyrics fetching
-- [ ] Add Spotify API proxy
-- [ ] Add Last.fm integration
+This is not an official YouTube API. Guest browsing/playback depends on YouTube's current internal endpoints, anti-abuse checks, network policies, and Vercel's function limits. A successful health check confirms only that the API is deployed; it does not prove that YouTube will allow a search or song stream. Signed-in features require a local Safari Web Extension or a native app and are intentionally not emulated here.

@@ -38,7 +38,7 @@ export type Capability =
   /** The desktop app: music from the listener's Telegram chats, read-only (`telegram.*`). */
   | 'telegram';
 
-export type BrowserFamily = 'chromium' | 'firefox';
+export type BrowserFamily = 'chromium' | 'firefox' | 'safari';
 
 /** A plain HTTP exchange, serialisable across the message channel. */
 export interface HttpRequest {
@@ -631,4 +631,3 @@ export function okResponse<M extends BridgeMethod>(id: string, result: ResultOf<
 export function errorResponse(id: string, code: BridgeErrorCode, message: string): BridgeResponse {
   return { channel: BRIDGE_CHANNEL, protocol: BRIDGE_PROTOCOL, direction: 'to-page', id, ok: false, error: { code, message } };
 }
-

@@ -11,6 +11,8 @@
 import shaka from 'shaka-player/dist/shaka-player.compiled';
 
 import { FormatKeyUtils, type CacheManager, type RequestMetadataManager, isGoogleVideoURL } from 'googlevideo/utils';
+import { config } from '@/config';
+import { getBridge } from '@/extension/bridge';
 
 import type { SabrFormat } from 'googlevideo/shared-types';
 
@@ -36,6 +38,13 @@ interface ShakaResponseArgs {
   requestType: shaka.net.NetworkingEngine.RequestType;
   response: Response;
   arrayBuffer?: Uint8Array | ArrayBuffer;
+}
+
+function networkUrl(uri: string): string {
+  if (getBridge()?.transport !== 'backend' || !isGoogleVideoURL(uri)) return uri;
+  const proxy = new URL('/api/proxy/googlevideo', config.safariApiUrl);
+  proxy.searchParams.set('url', uri);
+  return proxy.toString();
 }
 
 export class ShakaPlayerAdapter implements SabrPlayerAdapter {
@@ -309,7 +318,8 @@ export class ShakaPlayerAdapter implements SabrPlayerAdapter {
       }
 
 
-      const response = await fetch(uri, init);
+      const viaBackend = getBridge()?.transport === 'backend' && isGoogleVideoURL(uri);
+      const response = await fetch(networkUrl(uri), viaBackend ? { ...init, credentials: 'omit' } : init);
       headersReceived(headersToGenericObject(response.headers));
 
       if (requestMetadata && init.method !== 'HEAD' && response.headers.get('content-type') === 'application/vnd.yt-ump') {
@@ -471,12 +481,14 @@ export class ShakaPlayerAdapter implements SabrPlayerAdapter {
   }
 
   public createShakaResponse(args: ShakaResponseArgs): shaka.extern.Response {
+    const responseUrl =
+      getBridge()?.transport === 'backend' && isGoogleVideoURL(args.uri) ? args.uri : args.response.url;
     return makeResponse(
       headersToGenericObject(args.response.headers),
       args.arrayBuffer as any || new ArrayBuffer(0),
       args.response.status,
       args.uri,
-      args.response.url,
+      responseUrl,
       args.request,
       args.requestType
     );

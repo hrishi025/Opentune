@@ -1,4 +1,6 @@
 import { BridgeCallError, externalBridge, nativeBridge, relayBridge, type Bridge, type DetectedExtension } from '@opentune/shared/bridge';
+import { config } from '@/config';
+import { isIOSSafari, SafariBackendBridge } from './safariBackend';
 
 /**
  * Finding the extension when the page opens. An MV3 service worker that has
@@ -99,6 +101,7 @@ function transports(chromiumExtensionId: string | undefined): Bridge[] {
   // In the desktop app its own main process is the only answer; there is no extension.
   const native = nativeBridge();
   if (native) return [native];
+  if (isIOSSafari()) return config.safariApiUrl ? [new SafariBackendBridge(config.safariApiUrl)] : [];
   const list: Bridge[] = [];
   const external = chromiumExtensionId ? externalBridge(chromiumExtensionId) : null;
   if (external) list.push(external);

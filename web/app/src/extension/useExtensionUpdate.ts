@@ -63,7 +63,7 @@ export function usePublishedExtension(): PublishedExtension | null {
 export function useExtensionUpdate(): ExtensionUpdate {
   const extension = useExtension();
   const latest = usePublishedExtension();
-  if (!latest || extension.state !== 'present') return { state: 'unknown' };
+  if (!latest || extension.state !== 'present' || extension.extension.bridge.transport === 'backend') return { state: 'unknown' };
   const installed = extension.extension.info.version;
   return compareVersions(latest.version, installed) > 0
     ? { state: 'available', installed, latest }

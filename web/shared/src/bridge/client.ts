@@ -25,7 +25,7 @@ import {
  */
 export interface Bridge {
   /** `native`: the NepTune desktop app (Electron), whose own main process answers. */
-  readonly transport: 'external' | 'relay' | 'native';
+  readonly transport: 'external' | 'relay' | 'native' | 'backend';
   call<M extends BridgeMethod>(method: M, params: ParamsOf<M>, options?: CallOptions): Promise<ResultOf<M>>;
   /**
    * The extension's pushes (auth changes now, Discord status later). Returns
@@ -354,4 +354,3 @@ export async function detectExtension(options: DetectOptions = {}): Promise<Dete
   }
   return null;
 }
-
