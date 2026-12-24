@@ -36,6 +36,7 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: "1.27.4"
+          cache: false
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -54,7 +55,9 @@ jobs:
       - name: Build pinned cloudflared for Android
         shell: bash
         run: |
-          set -euo pipefail
+          set -uo pipefail
+          log="$RUNNER_TEMP/cloudflared-build.log"
+          if bash -euo pipefail <<'BUILD' >"$log" 2>&1
           source_commit="735442ba3f83806cb7e9c350d94b1b3904de1638" # cloudflared 2026.12.0
           source_dir="$RUNNER_TEMP/cloudflared"
           git init "$source_dir"
@@ -66,7 +69,11 @@ jobs:
 
           arm64_dir=relay-android/app/src/main/jniLibs/arm64-v8a
           arm32_dir=relay-android/app/src/main/jniLibs/armeabi-v7a
-          mkdir -p "$arm64_dir" "$arm32_dir"
+          assets_dir=relay-android/app/src/main/assets
+          mkdir -p "$arm64_dir" "$arm32_dir" "$assets_dir"
+          cp "$source_dir/LICENSE" "$assets_dir/cloudflared-LICENSE.txt"
+          curl -fsSL https://raw.githubusercontent.com/zxing/zxing/zxing-3.5.3/LICENSE \
+            -o "$assets_dir/zxing-LICENSE.txt"
 
           (
             cd "$source_dir"
@@ -78,10 +85,32 @@ jobs:
               -o "$GITHUB_WORKSPACE/$arm32_dir/libcloudflared.so" ./cmd/cloudflared
           )
           chmod 755 "$arm64_dir/libcloudflared.so" "$arm32_dir/libcloudflared.so"
+          BUILD
+          then
+            cat "$log"
+            echo "Both Android cloudflared binaries built successfully."
+          else
+            status=$?
+            cat "$log"
+            details=$(tail -n 25 "$log" | tr '\n' ' ' | sed 's/%/%25/g;s/\r/%0D/g')
+            echo "::error title=cloudflared Android build details::$details"
+            exit "$status"
+          fi
 
       - name: Run relay tests and build APK
         working-directory: relay-android
-        run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug
+        shell: bash
+        run: |
+          set -uo pipefail
+          log="$RUNNER_TEMP/gradle-build.log"
+          if ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug 2>&1 | tee "$log"; then
+            echo "Relay tests, lint, and APK build passed."
+          else
+            status=$?
+            details=$(tail -n 25 "$log" | tr '\n' ' ' | sed 's/%/%25/g;s/\r/%0D/g')
+            echo "::error title=Android APK build details::$details"
+            exit "$status"
+          fi
 
       - name: Upload installable APK
         uses: actions/upload-artifact@v4
