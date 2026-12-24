@@ -8,7 +8,7 @@ import { currentBrowser, downloadsFor, type Browser } from '@/extension/download
 import { useExtensionUpdate, usePublishedExtension } from '@/extension/useExtensionUpdate';
 import { useYtAuth, type YtAuthStatus } from '@/extension/useYtAuth';
 import { PrefetchLink } from '@/components/PrefetchLink';
-import { getSafariRelayConfig } from '@/extension/safariRelayConfig';
+import { getSafariRelayConfig, importSafariRelayLink } from '@/extension/safariRelayConfig';
 import { DiscordIntegration, SpotifyIntegration } from './IntegrationSettings';
 import { settingsUi } from './settingsStyles';
 
@@ -54,6 +54,8 @@ export default function ExtensionPage() {
   const auth = useYtAuth();
   const [chosen, setChosen] = useState<Browser | null>(null);
   const [updating, setUpdating] = useState(false);
+  const [relayLink, setRelayLink] = useState('');
+  const [relayImportError, setRelayImportError] = useState<string | null>(null);
   const downloads = [...DOWNLOADS].sort((a, b) => Number(b.browser === currentBrowser) - Number(a.browser === currentBrowser));
   const safariBackend = status.state === 'present' && status.extension.bridge.transport === 'backend';
   const safariRelay = getSafariRelayConfig();
@@ -63,6 +65,14 @@ export default function ExtensionPage() {
       : null;
   const forUpdate = DOWNLOADS.find((d) => d.browser === (installedBrowser ?? currentBrowser))!;
   const steps = DOWNLOADS.find((d) => d.browser === chosen)?.steps;
+
+  const importRelay = () => {
+    if (!importSafariRelayLink(relayLink)) {
+      setRelayImportError('That link is invalid or could not be saved. Copy a fresh link from NepTune Relay and try again.');
+      return;
+    }
+    window.location.reload();
+  };
 
   return (
     <div className={settingsUi.centered}>
@@ -148,12 +158,47 @@ export default function ExtensionPage() {
                   <span>{safariRelay.usingPhone ? 'Phone relay saved' : 'Phone relay not configured'}</span>
                   <span className={settingsUi.rowDetail}>
                     {safariRelay.usingPhone
-                      ? 'This iPhone remembers the relay URL and key in Safari.'
+                      ? 'This app remembers the relay URL and key locally.'
                       : 'Start NepTune Relay on Android, then scan its QR code with this iPhone.'}
                   </span>
                 </span>
                 <span className={settingsUi.value}>{safariRelay.usingPhone ? 'Saved' : 'Needed for playback'}</span>
               </div>
+            </section>
+            <section className={`${settingsUi.group} mt-3 p-4`}>
+              <label htmlFor="android-relay-share-link" className="type-body-emphasized text-primary">
+                Import relay into this app
+              </label>
+              <p className="mt-1 type-callout text-secondary">
+                iOS keeps Safari and Home Screen app data separate. Copy the link from NepTune Relay on Android and paste it here.
+              </p>
+              <textarea
+                id="android-relay-share-link"
+                className="mt-3 min-h-24 w-full resize-y rounded-[10px] border-0 bg-quaternary px-3 py-2 type-body-reduced text-primary outline-offset-2 placeholder:text-tertiary"
+                aria-label="Android relay share link"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                rows={3}
+                value={relayLink}
+                placeholder="Paste the link from NepTune Relay"
+                onChange={(event) => {
+                  setRelayLink(event.currentTarget.value);
+                  setRelayImportError(null);
+                }}
+              />
+              {relayImportError && (
+                <p className="mt-2 type-callout text-[var(--systemRed)]" role="alert">
+                  {relayImportError}
+                </p>
+              )}
+              <button
+                className="mt-3 min-h-11 rounded-[12px] bg-key-bg px-4 type-body-emphasized text-primary disabled:opacity-50"
+                onClick={importRelay}
+                disabled={!relayLink.trim()}
+              >
+                Save relay in this app
+              </button>
             </section>
             <p className={settingsUi.footer}>
               The player link contains a private relay key. Keep it to yourself; anyone with the link can use your phone’s

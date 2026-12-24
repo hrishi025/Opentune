@@ -34,21 +34,27 @@ function normalizeRelayUrl(value: string): string | null {
   }
 }
 
-function save(relayUrl: string, accessKey: string): void {
+function save(relayUrl: string, accessKey: string): boolean {
   try {
     localStorage.setItem(RELAY_URL_KEY, relayUrl);
     localStorage.setItem(RELAY_ACCESS_KEY, accessKey);
+    return true;
   } catch {
-    // The current page can still use the scanned link even if Safari storage is unavailable.
+    return false;
   }
 }
 
-function fromLink(): SafariRelayConfig | null {
-  if (typeof window === 'undefined') return null;
-  const searchParams = new URLSearchParams(window.location.search);
-  const hash = window.location.hash;
+function parseRelayLink(value: string): SafariRelayConfig | null {
+  let link: URL;
+  try {
+    link = new URL(value.trim());
+  } catch {
+    return null;
+  }
+
+  const searchParams = link.searchParams;
+  const hash = link.hash;
   const hashQueryAt = hash.indexOf('?');
-  const hashPath = hashQueryAt < 0 ? hash : hash.slice(0, hashQueryAt);
   const hashParams = new URLSearchParams(hashQueryAt < 0 ? '' : hash.slice(hashQueryAt + 1));
   const params = searchParams.has('relay') || searchParams.has('relayKey') ? searchParams : hashParams;
   const rawUrl = params.get('relay');
@@ -58,7 +64,20 @@ function fromLink(): SafariRelayConfig | null {
   const apiUrl = normalizeRelayUrl(rawUrl);
   if (!apiUrl || !ACCESS_KEY_PATTERN.test(accessKey)) return null;
 
-  save(apiUrl, accessKey);
+  return { apiUrl, accessKey, usingPhone: true };
+}
+
+function fromLink(): SafariRelayConfig | null {
+  if (typeof window === 'undefined') return null;
+  const relay = parseRelayLink(window.location.href);
+  if (!relay?.accessKey) return null;
+
+  save(relay.apiUrl, relay.accessKey);
+  const searchParams = new URLSearchParams(window.location.search);
+  const hash = window.location.hash;
+  const hashQueryAt = hash.indexOf('?');
+  const hashPath = hashQueryAt < 0 ? hash : hash.slice(0, hashQueryAt);
+  const hashParams = new URLSearchParams(hashQueryAt < 0 ? '' : hash.slice(hashQueryAt + 1));
   searchParams.delete('relay');
   searchParams.delete('relayKey');
   hashParams.delete('relay');
@@ -68,7 +87,7 @@ function fromLink(): SafariRelayConfig | null {
   const cleanHash = `${hashPath}${hashQuery ? `?${hashQuery}` : ''}`;
   const cleanUrl = `${window.location.pathname}${search ? `?${search}` : ''}${cleanHash}`;
   window.history.replaceState(window.history.state, '', cleanUrl);
-  return { apiUrl, accessKey, usingPhone: true };
+  return relay;
 }
 
 function fromStorage(): SafariRelayConfig | null {
@@ -97,6 +116,14 @@ export function getSafariRelayConfig(): SafariRelayConfig {
     usingPhone: false,
   };
   return cached;
+}
+
+/** Imports and persists a shared Android relay link in this browser or Home Screen app. */
+export function importSafariRelayLink(value: string): boolean {
+  const relay = parseRelayLink(value);
+  if (!relay?.accessKey || !save(relay.apiUrl, relay.accessKey)) return false;
+  cached = relay;
+  return true;
 }
 
 export function safariRelayProxyUrl(path: '/api/proxy/youtube' | '/api/proxy/googlevideo', target: string): URL {

@@ -37,6 +37,17 @@ it('uses the stored phone relay on later visits', async () => {
   });
 });
 
+it('imports a shared Android relay link into the current app storage', async () => {
+  const relayUrl = 'https://my-phone-relay.trycloudflare.com';
+  const shareLink = `${location.origin}/player/#/?relay=${encodeURIComponent(relayUrl)}&relayKey=${key}`;
+  const { getSafariRelayConfig, importSafariRelayLink } = await import('./safariRelayConfig');
+
+  expect(importSafariRelayLink(shareLink)).toBe(true);
+  expect(getSafariRelayConfig()).toEqual({ apiUrl: relayUrl, accessKey: key, usingPhone: true });
+  expect(localStorage.getItem('opentune:safari:relay-url')).toBe(relayUrl);
+  expect(localStorage.getItem('opentune:safari:relay-key')).toBe(key);
+});
+
 it('rejects a non-HTTPS, non-Cloudflare, malformed, or incomplete relay link', async () => {
   history.replaceState(
     null,
