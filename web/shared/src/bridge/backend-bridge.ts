@@ -159,5 +159,5 @@ export function getBackendApiUrl(): string {
   // Production URL - DEPLOY YOUR BACKEND and update this URL
   // After deploying to Vercel/Railway/Render, replace this with your URL
   // Example: return 'https://your-backend.vercel.app';
-  return 'https://YOUR_BACKEND_URL_HERE.com';
+  return 'https://api-server-five-gamma.vercel.app';
 }
