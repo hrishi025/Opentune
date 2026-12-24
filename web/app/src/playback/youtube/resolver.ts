@@ -1,5 +1,6 @@
 import type { ApiResponse, Innertube, YT } from 'youtubei.js/web';
 import { trackLog } from '../trackLog';
+import { getBridge } from '@/extension/bridge';
 import { botguard } from './botguard';
 
 /**
@@ -14,7 +15,7 @@ import { botguard } from './botguard';
  * so those two are left out. googlevideo's own SABR example uses VISIONOS.
  */
 export const CLIENT_ORDER = ['VISIONOS', 'YTMUSIC', 'WEB', 'MWEB'] as const;
-export type PlayerClientName = (typeof CLIENT_ORDER)[number];
+export type PlayerClientName = (typeof CLIENT_ORDER)[number] | 'TV';
 
 /**
  * The BotGuard (WebPO) clients. As on Android (PoTokenGenerator /
@@ -134,11 +135,14 @@ function clientOrder(): readonly PlayerClientName[] {
  * session is honoured there too.
  */
 const SIGNED_ORDER: readonly PlayerClientName[] = ['YTMUSIC', 'WEB', 'VISIONOS'];
+/** Safari guest mode signs in through the TV device flow, whose token YouTube honours on the TV client. */
+const SAFARI_SIGNED_ORDER: readonly PlayerClientName[] = ['TV', 'WEB', 'YTMUSIC'];
 
 export function clientsFor(videoId: string, signed = false): PlayerClientName[] {
   const entries = excluded.get(keyOf(videoId, signed));
   const now = Date.now();
-  return (signed ? SIGNED_ORDER : clientOrder()).filter((client) => {
+  const signedOrder = getBridge()?.transport === 'backend' ? SAFARI_SIGNED_ORDER : SIGNED_ORDER;
+  return (signed ? signedOrder : clientOrder()).filter((client) => {
     const until = entries?.get(client);
     return until === undefined || until <= now;
   });
@@ -183,10 +187,16 @@ export async function playerRequest(
 }
 
 /** Why a playability status is a verdict on the track rather than on the client, or null if it isn't. */
-const AGE_GATE = /confirm your age|age-restricted|inappropriate for some users|sign in to confirm/;
+const AGE_GATE = /confirm your age|age-restricted|inappropriate for some users/;
+const BOT_CHECK = /not a bot/;
 
 function permanentReason(status: string | undefined, reason: string | undefined, signedIn: boolean): string | null {
   const text = (reason ?? '').toLowerCase();
+  if (BOT_CHECK.test(text)) {
+    return signedIn
+      ? 'YouTube still flagged the playback server as a bot, even signed in. Try again later.'
+      : 'YouTube wants a signed-in request from the playback server. Sign in with YouTube in Settings › NepTune Extension, then play it again.';
+  }
   if (AGE_GATE.test(text)) {
     return signedIn
       ? 'YouTube won’t serve this age-restricted track to this account. Check the account’s age is verified on YouTube.'

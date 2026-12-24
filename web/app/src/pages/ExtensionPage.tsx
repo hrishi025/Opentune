@@ -8,6 +8,7 @@ import { currentBrowser, downloadsFor, type Browser } from '@/extension/download
 import { useExtensionUpdate, usePublishedExtension } from '@/extension/useExtensionUpdate';
 import { useYtAuth, type YtAuthStatus } from '@/extension/useYtAuth';
 import { PrefetchLink } from '@/components/PrefetchLink';
+import { signInSafariYouTube, signOutSafariYouTube, useSafariYtAuth } from '@/extension/safariYtAuth';
 import { DiscordIntegration, SpotifyIntegration } from './IntegrationSettings';
 import { settingsUi } from './settingsStyles';
 
@@ -36,12 +37,62 @@ function youtubeStatus(auth: YtAuthStatus): string | null {
 }
 
 /** One integration's state, honest about what this extension version can do. */
-function integrationStatus(status: ExtensionStatus, integration: Integration, auth: YtAuthStatus): string {
+function integrationStatus(status: ExtensionStatus, integration: Integration, auth: YtAuthStatus, safariSignedIn: boolean): string {
   if (status.state === 'checking') return 'Checking…';
   if (status.state === 'missing') return 'Needs the extension';
   if (!status.extension.info.capabilities.includes(integration.capability)) return 'Not available in this version yet';
-  if (status.extension.bridge.transport === 'backend' && integration.capability === 'yt') return 'Guest playback · not signed in';
+  if (status.extension.bridge.transport === 'backend' && integration.capability === 'yt') {
+    return safariSignedIn ? 'Signed in with YouTube' : 'Guest playback · not signed in';
+  }
   return (integration.capability === 'yt' && youtubeStatus(auth)) || integration.ready;
+}
+
+/** Safari guest mode's YouTube sign-in: Google's device page and a code, never a password or cookie here. */
+function SafariYouTubeSignIn() {
+  const auth = useSafariYtAuth((s) => s.auth);
+  return (
+    <>
+      <h2 className={settingsUi.sectionHeader}>YouTube account</h2>
+      <section className={settingsUi.group} aria-live="polite">
+        <div className={settingsUi.row}>
+          <span className={settingsUi.rowText}>
+            <span>
+              {auth.state === 'signed-in' ? 'Signed in with YouTube' : auth.state === 'pending' ? 'Waiting for approval…' : 'Not signed in'}
+            </span>
+            {auth.state === 'pending' && (
+              <span className={settingsUi.rowDetail}>
+                Open{' '}
+                <a className={settingsUi.inlineLink} href={auth.verificationUrl} target="_blank" rel="noreferrer">
+                  {auth.verificationUrl.replace(/^https:\/\//, '')}
+                </a>{' '}
+                and enter <strong className="text-primary tracking-wider select-all">{auth.userCode}</strong>
+              </span>
+            )}
+          </span>
+          <span className={settingsUi.value}>
+            {auth.state === 'signed-in' ? (
+              <button className={settingsUi.inlineButton} onClick={() => void signOutSafariYouTube()}>
+                Sign out
+              </button>
+            ) : (
+              <button
+                className={settingsUi.inlineButton}
+                disabled={auth.state === 'starting' || auth.state === 'pending'}
+                onClick={() => void signInSafariYouTube()}
+              >
+                {auth.state === 'starting' ? 'Starting…' : 'Sign in'}
+              </button>
+            )}
+          </span>
+        </div>
+      </section>
+      {auth.state === 'signed-out' && auth.error && <p className={settingsUi.footer}>Sign-in failed: {auth.error}</p>}
+      <p className={settingsUi.footer}>
+        YouTube often asks the playback server to prove it isn’t a bot. Signing in lets songs play anyway. You approve
+        it on Google’s own page; the token stays in this browser and is sent only to YouTube through the NepTune proxy.
+      </p>
+    </>
+  );
 }
 
 export default function ExtensionPage() {
@@ -53,6 +104,7 @@ export default function ExtensionPage() {
   const [updating, setUpdating] = useState(false);
   const downloads = [...DOWNLOADS].sort((a, b) => Number(b.browser === currentBrowser) - Number(a.browser === currentBrowser));
   const safariBackend = status.state === 'present' && status.extension.bridge.transport === 'backend';
+  const safariSignedIn = useSafariYtAuth((s) => s.auth.state === 'signed-in');
   const installedBrowser: Browser | null =
     status.state === 'present' && !safariBackend
       ? (status.extension.info.browser === 'firefox' ? 'firefox' : 'chrome')
@@ -132,36 +184,42 @@ export default function ExtensionPage() {
           providers work without it.
         </p>
 
-        <h2 className={settingsUi.sectionHeader}>Get the extension</h2>
-        <section className={settingsUi.group}>
-          {downloads.map(({ browser, title, detail, href, Icon }) => (
-            <a
-              key={browser}
-              className={settingsUi.download}
-              href={href}
-              download
-              onClick={() => setChosen(browser)}
-            >
-              <Icon size={28} className="text-primary" />
-              <span className={settingsUi.downloadText}>
-                <span className={settingsUi.downloadTitle}>{title}</span>
-                <span className={settingsUi.downloadDetail}>
-                  {detail}
-                  {browser === currentBrowser && ' · This browser'}
-                </span>
-              </span>
-              <ChevronRight size={16} strokeWidth={2.4} className={settingsUi.chevron} />
-            </a>
-          ))}
-        </section>
-        {steps ? (
-          <ol className={settingsUi.steps}>
-            {steps.map((step) => (
-              <li key={step}>{step}</li>
-            ))}
-          </ol>
-        ) : (
-          <p className={settingsUi.footer}>Pick your browser to download the extension and see how to install it.</p>
+        {safariBackend && <SafariYouTubeSignIn />}
+
+        {!safariBackend && (
+          <>
+            <h2 className={settingsUi.sectionHeader}>Get the extension</h2>
+            <section className={settingsUi.group}>
+              {downloads.map(({ browser, title, detail, href, Icon }) => (
+                <a
+                  key={browser}
+                  className={settingsUi.download}
+                  href={href}
+                  download
+                  onClick={() => setChosen(browser)}
+                >
+                  <Icon size={28} className="text-primary" />
+                  <span className={settingsUi.downloadText}>
+                    <span className={settingsUi.downloadTitle}>{title}</span>
+                    <span className={settingsUi.downloadDetail}>
+                      {detail}
+                      {browser === currentBrowser && ' · This browser'}
+                    </span>
+                  </span>
+                  <ChevronRight size={16} strokeWidth={2.4} className={settingsUi.chevron} />
+                </a>
+              ))}
+            </section>
+            {steps ? (
+              <ol className={settingsUi.steps}>
+                {steps.map((step) => (
+                  <li key={step}>{step}</li>
+                ))}
+              </ol>
+            ) : (
+              <p className={settingsUi.footer}>Pick your browser to download the extension and see how to install it.</p>
+            )}
+          </>
         )}
 
         <h2 className={settingsUi.sectionHeader}>Integrations</h2>
@@ -177,7 +235,7 @@ export default function ExtensionPage() {
               ) : status.state === 'present' && integration.capability === 'discord' ? (
                 <DiscordIntegration />
               ) : (
-                <span className={settingsUi.value}>{integrationStatus(status, integration, auth)}</span>
+                <span className={settingsUi.value}>{integrationStatus(status, integration, auth, safariSignedIn)}</span>
               )}
             </div>
           ))}
@@ -185,9 +243,11 @@ export default function ExtensionPage() {
         {auth.state === 'ready' && auth.auth.problem && (
           <p className={settingsUi.footer}>YouTube Music: {auth.auth.problem}.</p>
         )}
-        <p className={settingsUi.footer}>
-          Sign-ins stay inside the extension: this page only ever sees results, never your cookies or tokens.
-        </p>
+        {!safariBackend && (
+          <p className={settingsUi.footer}>
+            Sign-ins stay inside the extension: this page only ever sees results, never your cookies or tokens.
+          </p>
+        )}
         <p className={settingsUi.footer}>
           Spotify Canvas, Discord presence and Listen Together are in{' '}
           <PrefetchLink to="/settings" className={settingsUi.inlineLink}>

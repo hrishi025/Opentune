@@ -3,6 +3,8 @@ import type { YtFetchParams } from '@opentune/shared/bridge';
 import { getBridge } from '@/extension/bridge';
 import { ensureYtAuth, identityOf, noteMusicIdentity } from '@/extension/useYtAuth';
 import { config } from '@/config';
+import { loadSafariCredentials, saveSafariCredentials, type SafariYtCredentials } from '@/extension/safariYtAuth';
+import { onSessionChanged } from './resolver';
 import { trackLog } from '../trackLog';
 
 /**
@@ -55,6 +57,51 @@ export async function getMusicClient(): Promise<Innertube> {
   return auth?.signedIn ? getSignedInnertube() : getInnertube();
 }
 
+/**
+ * Safari guest mode's signed-in instance: YouTube.js's TV device sign-in, its token kept in
+ * this browser (extension/safariYtAuth.ts). Only the player asks through it, as the TV client.
+ */
+let safariSigned: Promise<Innertube> | null = null;
+
+function keepCredentials(yt: Innertube, credentials: SafariYtCredentials) {
+  // The client id and secret come with them, so a refresh needn't fetch the TV page again.
+  saveSafariCredentials({ ...credentials, client: yt.session.oauth.client_id });
+}
+
+export function getSafariSignedInnertube(): Promise<Innertube> {
+  safariSigned ??= (async () => {
+    const credentials = loadSafariCredentials();
+    if (!credentials) throw new Error('Sign in with YouTube first');
+    const yt = await create();
+    yt.session.on('update-credentials', ({ credentials }) => keepCredentials(yt, credentials as unknown as SafariYtCredentials));
+    await yt.session.signIn(credentials as never);
+    return yt;
+  })().catch((error: unknown) => {
+    safariSigned = null;
+    throw error;
+  });
+  return safariSigned;
+}
+
+/** Starts the device sign-in; [onCode] gets the code to enter at the URL. Resolves once the user has approved it. */
+export async function startSafariSignIn(onCode: (userCode: string, verificationUrl: string) => void): Promise<void> {
+  const yt = await create();
+  yt.session.on('auth-pending', (data) => onCode(data.user_code, data.verification_url));
+  yt.session.on('auth', ({ credentials }) => keepCredentials(yt, credentials as unknown as SafariYtCredentials));
+  yt.session.on('update-credentials', ({ credentials }) => keepCredentials(yt, credentials as unknown as SafariYtCredentials));
+  await yt.session.signIn();
+  safariSigned = Promise.resolve(yt);
+  onSessionChanged();
+}
+
+/** Forgets the signed-in instance, revoking its token where YouTube still accepts the request. */
+export async function resetSafariSignIn(): Promise<void> {
+  const signed = safariSigned;
+  safariSigned = null;
+  onSessionChanged();
+  await signed?.then((yt) => yt.session.signOut()).catch(() => undefined);
+}
+
 const YOUTUBE_HOSTS = new Set(['music.youtube.com', 'www.youtube.com', 'youtube.com']);
 
 /** Headers a page may send without triggering a CORS preflight. */
@@ -79,17 +126,22 @@ async function simpleRequestFetch(input: RequestInfo | URL, init?: RequestInit):
   const method = init?.method ?? request?.method ?? 'GET';
   const source = new Headers(init?.headers ?? request?.headers);
   const headers = new Headers();
+  const backend = getBridge()?.transport === 'backend';
   source.forEach((value, key) => {
-    if (SAFELISTED.has(key.toLowerCase())) headers.set(key, value);
+    const name = key.toLowerCase();
+    // The Safari proxy answers its own preflights, so the sign-in's JSON and Bearer token can go to it as they are.
+    if (SAFELISTED.has(name) || (backend && (name === 'content-type' || (name === 'authorization' && value.startsWith('Bearer '))))) {
+      headers.set(key, value);
+    }
   });
 
   let body: BodyInit | null | undefined = init?.body;
   if (body === undefined && request && method !== 'GET' && method !== 'HEAD') {
     body = await request.text();
   }
-  if (body != null) headers.set('Content-Type', 'text/plain;charset=UTF-8');
+  if (body != null && !(backend && headers.has('content-type'))) headers.set('Content-Type', 'text/plain;charset=UTF-8');
 
-  if (getBridge()?.transport === 'backend') {
+  if (backend) {
     const proxy = new URL('/api/proxy/youtube', config.safariApiUrl);
     proxy.searchParams.set('url', url.toString());
     return fetch(proxy, {

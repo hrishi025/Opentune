@@ -13,7 +13,6 @@ import { startHistoryReporting } from '@/playback/historyReporting';
 import { startListenLearning } from '@/playback/listens';
 import { Outlet, useLocation, useNavigationType } from 'react-router';
 import { PrefetchLink } from '@/components/PrefetchLink';
-import { config } from '@/config';
 import { useExtension } from '@/extension/useExtension';
 import { useRemoteConfig } from '@/config/remote';
 import { syncPublished } from '@/addons/client';
@@ -22,6 +21,7 @@ import { useUi } from '@/state/ui';
 import { useKeyboardShortcuts } from './useKeyboardShortcuts';
 import { useNowPlayingTitle } from './useNowPlayingTitle';
 import { Banner, bannerButtonClass } from './Banner';
+import { useSafariYtAuth } from '@/extension/safariYtAuth';
 import { answered, due, usedToday, type Invitation } from './invitations';
 import { MobileTopBar } from './MobileTopBar';
 import { PlayerBar } from './PlayerBar';
@@ -163,6 +163,7 @@ export function AppShell() {
   // Locked behind the setup popup until the extension is in and allowed.
   const { locked, gate } = useAllowGate();
   const bannerDismissed = useUi((s) => s.installBannerDismissed);
+  const safariSignedIn = useSafariYtAuth((s) => s.auth.state === 'signed-in');
   const dismissBanner = useUi((s) => s.dismissInstallBanner);
   const fullScreen = useUi((s) => s.fullScreen);
   // The full player stays up after it's asked to close, until it has folded back into the mini player.
@@ -185,19 +186,21 @@ export function AppShell() {
   }, []);
 
   let banner = null;
-  if (mobile) {
+  const safariGuest = extension.state === 'present' && extension.extension.bridge.transport === 'backend';
+  if (safariGuest && !safariSignedIn && !bannerDismissed) {
     banner = (
       <Banner
-        title="NepTune is better in the app."
-        detail="Phone browsers can’t run the NepTune extension. The Android app has everything."
+        title="Sign in with YouTube to play songs."
+        detail="YouTube often blocks guest playback here. Approve NepTune on Google’s page; no password is typed here."
         action={
-          <a className={bannerButtonClass} href={config.androidAppUrl} target="_blank" rel="noreferrer">
-            Get the App
-          </a>
+          <PrefetchLink className={bannerButtonClass} to="/extension">
+            Sign In
+          </PrefetchLink>
         }
+        onDismiss={dismissBanner}
       />
     );
-  } else if (extension.state === 'missing' && !bannerDismissed && !locked) {
+  } else if (!mobile && extension.state === 'missing' && !bannerDismissed && !locked) {
     banner = (
       <Banner
         title="Play YouTube Music with the NepTune extension."

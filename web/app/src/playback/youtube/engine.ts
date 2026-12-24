@@ -8,7 +8,10 @@ import { isTelegramSong, telegramMedia } from '@/desktop/telegramMedia';
 import { timed, trackLog } from '../trackLog';
 import { botguard } from './botguard';
 import { ytAuthSnapshot } from '@/extension/useYtAuth';
-import { getInnertube, getSignedInnertube } from './innertube';
+import { config } from '@/config';
+import { getBridge } from '@/extension/bridge';
+import { hasSafariYtSignIn } from '@/extension/safariYtAuth';
+import { getInnertube, getSafariSignedInnertube, getSignedInnertube } from './innertube';
 import {
   CLIENT_ATTEMPTS,
   usesWebPo,
@@ -182,9 +185,12 @@ export class YouTubeEngine {
         } catch (error) {
           // An age gate is a verdict on the visitor, not the track: ask again
           // as the signed-in user, through the extension (prompt §5.3).
-          if (!(error instanceof UnplayableError && error.ageGated) || signed || !ytAuthSnapshot().signedIn) throw error;
-          trackLog.i('age-restricted; asking again signed in', videoId);
-          yt = await timed('signed-in InnerTube session', videoId, getSignedInnertube);
+          // Safari guest mode: the proxy's address is often bot-checked, so any refusal is asked again
+          // with the YouTube sign-in the user made on this page, if there is one.
+          const safariSignIn = !signed && getBridge()?.transport === 'backend' && hasSafariYtSignIn();
+          if (!safariSignIn && (!(error instanceof UnplayableError && error.ageGated) || signed || !ytAuthSnapshot().signedIn)) throw error;
+          trackLog.i(safariSignIn ? 'refused as a guest; asking again signed in' : 'age-restricted; asking again signed in', videoId);
+          yt = await timed('signed-in InnerTube session', videoId, safariSignIn ? getSafariSignedInnertube : getSignedInnertube);
           signed = true;
           skip.clear();
           attempt = -1;
@@ -444,7 +450,11 @@ export class YouTubeEngine {
       format_filter: (format) => format.has_video || !format.has_audio,
       url_transformer: (url) => {
         if (pot) url.searchParams.set('pot', pot);
-        return url;
+        // Safari guest mode: the URLs are bound to the proxy's address, so the media goes through it too.
+        if (getBridge()?.transport !== 'backend') return url;
+        const proxied = new URL('/api/proxy/googlevideo', config.safariApiUrl);
+        proxied.searchParams.set('url', url.toString());
+        return proxied;
       },
       manifest_options: { include_thumbnails: false },
     });
