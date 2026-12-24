@@ -12,7 +12,6 @@ import {
   type ParamsOf,
   type ResultOf,
 } from './protocol';
-import { BackendBridge, shouldUseBackendBridge, getSessionId, getBackendApiUrl, saveSessionId } from './backend-bridge';
 
 /**
  * Page-side bridge. Two transports behind one call (prompt §4.2):
@@ -354,39 +353,5 @@ export async function detectExtension(options: DetectOptions = {}): Promise<Dete
     }
   }
   return null;
-}
-
-/**
- * Auto-detect the best available bridge: extension, desktop app, or backend API.
- * Returns the first available bridge that responds to ping.
- */
-export async function detectBridge(options: DetectOptions = {}): Promise<Bridge | null> {
-  // First, check if we should use backend bridge (iOS Safari or no extension)
-  if (shouldUseBackendBridge()) {
-    const sessionId = getSessionId();
-    const apiUrl = getBackendApiUrl();
-    
-    if (!sessionId) {
-      console.warn('Backend bridge requested but no session ID found');
-      // Try to create a session
-      try {
-        const response = await fetch(`${apiUrl}/api/auth/session`, { method: 'POST' });
-        const data = await response.json();
-        if (data.sessionId) {
-          saveSessionId(data.sessionId);
-          return new BackendBridge({ apiUrl, sessionId: data.sessionId });
-        }
-      } catch (error) {
-        console.error('Failed to create backend session:', error);
-      }
-      return null;
-    }
-    
-    return new BackendBridge({ apiUrl, sessionId });
-  }
-  
-  // Fall back to extension/desktop app detection
-  const detected = await detectExtension(options);
-  return detected?.bridge ?? null;
 }
 

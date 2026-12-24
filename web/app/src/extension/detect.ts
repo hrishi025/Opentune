@@ -1,4 +1,4 @@
-import { BridgeCallError, externalBridge, nativeBridge, relayBridge, type Bridge, type DetectedExtension, BackendBridge, shouldUseBackendBridge, getSessionId, getBackendApiUrl } from '@opentune/shared/bridge';
+import { BridgeCallError, externalBridge, nativeBridge, relayBridge, type Bridge, type DetectedExtension } from '@opentune/shared/bridge';
 
 /**
  * Finding the extension when the page opens. An MV3 service worker that has
@@ -94,7 +94,7 @@ export function findExtension({ budgetMs, ping, gaps = PING_GAPS_MS, wait = paus
   });
 }
 
-/** The transports this page has: Chromium's direct one when it's exposed, the Firefox relay, and the backend API for iOS Safari. */
+/** The transports this page has: Chromium's direct one when it's exposed, and the Firefox relay. */
 function transports(chromiumExtensionId: string | undefined): Bridge[] {
   // In the desktop app its own main process is the only answer; there is no extension.
   const native = nativeBridge();
@@ -103,31 +103,6 @@ function transports(chromiumExtensionId: string | undefined): Bridge[] {
   const external = chromiumExtensionId ? externalBridge(chromiumExtensionId) : null;
   if (external) list.push(external);
   if (typeof window !== 'undefined') list.push(relayBridge(window));
-  
-  // Add backend bridge for iOS Safari or when extension is not available
-  if (shouldUseBackendBridge()) {
-    const sessionId = getSessionId();
-    const apiUrl = getBackendApiUrl();
-    
-    // Create a session asynchronously if we don't have one
-    if (!sessionId && apiUrl) {
-      fetch(`${apiUrl}/api/auth/session`, { method: 'POST' })
-        .then(response => response.json())
-        .then(data => {
-          if (data.sessionId) {
-            localStorage.setItem('opentune_sessionId', data.sessionId);
-            // Reload page to pick up the session
-            // window.location.reload();
-          }
-        })
-        .catch(error => console.warn('Failed to create backend session:', error));
-    }
-    
-    if (sessionId && apiUrl) {
-      list.push(new BackendBridge({ apiUrl, sessionId }));
-    }
-  }
-  
   return list;
 }
 
