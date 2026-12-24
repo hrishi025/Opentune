@@ -26,9 +26,6 @@ const YOUTUBE_REQUEST_HEADERS = new Set([
   'x-youtube-client-version',
   'x-user-agent',
 ]);
-const BEARER_TOKEN = /^Bearer [A-Za-z0-9._~+/-]+=*$/;
-const TV_USER_AGENT = 'Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version';
-const OAUTH_PATHS = new Set(['/o/oauth2/device/code', '/o/oauth2/token', '/o/oauth2/revoke']);
 const STREAM_REQUEST_HEADERS = new Set(['accept', 'accept-language', 'content-type', 'range', 'user-agent']);
 const RESPONSE_HEADERS = [
   'accept-ranges',
@@ -62,10 +59,7 @@ export function youtubeTarget(value: string): URL | null {
       target.pathname === '/iframe_api' ||
       target.pathname.startsWith('/s/player/') ||
       target.pathname.startsWith('/api/jnn/');
-    const tvSignInPath =
-      target.origin === 'https://www.youtube.com' &&
-      (OAUTH_PATHS.has(target.pathname) || target.pathname === '/tv' || target.pathname.startsWith('/s/_/kabuki/'));
-    return allowedPath || tvSignInPath ? target : null;
+    return allowedPath ? target : null;
   } catch {
     return null;
   }
@@ -98,10 +92,7 @@ function forwardedHeaders(request: ExpressRequest, target: URL, stream: boolean)
     const key = name.toLowerCase();
     const value = Array.isArray(rawValue) ? rawValue.join(', ') : rawValue;
     if (!value || IDENTITY_HEADERS.has(key)) continue;
-    if (key === 'authorization') {
-      if (!stream && target.pathname.startsWith('/youtubei/') && BEARER_TOKEN.test(value)) headers.set(key, value);
-      continue;
-    }
+    if (key === 'authorization') continue;
     if (allowed.has(key) || (stream && (key.startsWith('x-goog-') || key.startsWith('x-youtube-') || key === 'x-user-agent'))) {
       headers.set(key, value);
     }
@@ -117,9 +108,6 @@ function forwardedHeaders(request: ExpressRequest, target: URL, stream: boolean)
     headers.set('origin', target.origin);
     headers.set('referer', `${target.origin}/`);
     headers.set('x-origin', target.origin);
-  } else if (target.pathname === '/tv' || target.pathname.startsWith('/s/_/kabuki/')) {
-    headers.set('user-agent', TV_USER_AGENT);
-    headers.set('referer', 'https://www.youtube.com/tv');
   } else if (target.pathname.startsWith('/api/jnn/')) {
     headers.set('origin', 'https://www.youtube.com');
     headers.set('referer', 'https://www.youtube.com/');

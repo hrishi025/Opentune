@@ -31,7 +31,8 @@ This browser preview supports **direct FLAC with CORS-enabled media**. Android a
 
 ## Known platform limits
 
-- Browser playback requires the NepTune extension. It is not yet published to browser stores; install a preview package in developer mode. Firefox release installation requires Mozilla signing; temporary loading is suitable for testing.
+- Desktop browser playback requires the NepTune extension. It is not yet published to browser stores; install a preview package in developer mode. Firefox release installation requires Mozilla signing; temporary loading is suitable for testing.
+- iOS Safari uses the experimental NepTune Relay Android app: keep the Android phone online, start its relay, then scan its QR code in Safari. The Vercel proxy is challenged by YouTube's data-center bot checks, so its health status alone does not prove playback.
 - Native phone-to-TV QR sign-in is implemented in the Android app, using encrypted local-network pairing. It is not a web OAuth substitute and is not available in the JavaFX desktop or Wear UI.
 - Android uses Nostr rooms; the inherited browser room protocol is different. Browser rooms require a separately configured compatible server. No upstream public server is silently selected, and cross-platform room interoperability is not claimed.
 - Discord community links work normally. Upstream optional Discord account automation is disabled by default at build time.

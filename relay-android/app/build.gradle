@@ -1,0 +1,53 @@
+plugins {
+    id "com.android.application"
+}
+
+def releaseKeyPath = System.getenv("ANDROID_KEYSTORE_PATH")
+
+android {
+    namespace "com.opentune.relay"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.opentune.relay"
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName "1.0.0"
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packaging {
+        // cloudflared ships as lib/<abi>/libcloudflared.so; extracted, it can be run from nativeLibraryDir.
+        jniLibs {
+            useLegacyPackaging true
+        }
+    }
+
+    signingConfigs {
+        if (releaseKeyPath) {
+            release {
+                storeFile file(releaseKeyPath)
+                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig releaseKeyPath ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+}
+
+dependencies {
+    implementation "com.google.zxing:core:3.5.3"
+    testImplementation "junit:junit:4.13.2"
+}

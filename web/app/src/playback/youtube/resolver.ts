@@ -1,6 +1,5 @@
 import type { ApiResponse, Innertube, YT } from 'youtubei.js/web';
 import { trackLog } from '../trackLog';
-import { getBridge } from '@/extension/bridge';
 import { botguard } from './botguard';
 
 /**
@@ -15,7 +14,7 @@ import { botguard } from './botguard';
  * so those two are left out. googlevideo's own SABR example uses VISIONOS.
  */
 export const CLIENT_ORDER = ['VISIONOS', 'YTMUSIC', 'WEB', 'MWEB'] as const;
-export type PlayerClientName = (typeof CLIENT_ORDER)[number] | 'TV';
+export type PlayerClientName = (typeof CLIENT_ORDER)[number];
 
 /**
  * The BotGuard (WebPO) clients. As on Android (PoTokenGenerator /
@@ -80,6 +79,8 @@ export interface ResolvedPlayer {
 // visitor it may serve the signed-in user, and the other way round.
 const unplayable = new Map<string, { reason: string; at: number; ageGated: boolean }>();
 const excluded = new Map<string, Map<PlayerClientName, number>>();
+/** The last refusal per identity, so a walk with every client sitting out still says why. */
+const lastRefusal = new Map<string, string>();
 
 const keyOf = (videoId: string, signed: boolean) => (signed ? `${videoId}#signed` : videoId);
 
@@ -115,6 +116,7 @@ export function excludeClient(videoId: string, client: PlayerClientName, why: st
     excluded.set(key, entries);
   }
   entries.set(client, Date.now() + EXCLUDE_MS);
+  lastRefusal.set(key, `${client}: ${why}`);
 }
 
 /** Debug override (Debug page): localStorage "opentune:debug:clients" = "YTMUSIC,WEB". */
@@ -135,14 +137,11 @@ function clientOrder(): readonly PlayerClientName[] {
  * session is honoured there too.
  */
 const SIGNED_ORDER: readonly PlayerClientName[] = ['YTMUSIC', 'WEB', 'VISIONOS'];
-/** Safari guest mode signs in through the TV device flow, whose token YouTube honours on the TV client. */
-const SAFARI_SIGNED_ORDER: readonly PlayerClientName[] = ['TV', 'WEB', 'YTMUSIC'];
 
 export function clientsFor(videoId: string, signed = false): PlayerClientName[] {
   const entries = excluded.get(keyOf(videoId, signed));
   const now = Date.now();
-  const signedOrder = getBridge()?.transport === 'backend' ? SAFARI_SIGNED_ORDER : SIGNED_ORDER;
-  return (signed ? signedOrder : clientOrder()).filter((client) => {
+  return (signed ? SIGNED_ORDER : clientOrder()).filter((client) => {
     const until = entries?.get(client);
     return until === undefined || until <= now;
   });
@@ -152,6 +151,7 @@ export function clientsFor(videoId: string, signed = false): PlayerClientName[] 
 export function onSessionChanged() {
   unplayable.clear();
   excluded.clear();
+  lastRefusal.clear();
 }
 
 // ---- The player request ------------------------------------------------------
@@ -193,9 +193,7 @@ const BOT_CHECK = /not a bot/;
 function permanentReason(status: string | undefined, reason: string | undefined, signedIn: boolean): string | null {
   const text = (reason ?? '').toLowerCase();
   if (BOT_CHECK.test(text)) {
-    return signedIn
-      ? 'YouTube still flagged the playback server as a bot, even signed in. Try again later.'
-      : 'YouTube wants a signed-in request from the playback server. Sign in with YouTube in Settings › NepTune Extension, then play it again.';
+    return 'YouTube blocked this proxy connection. Connect NepTune Relay on an Android phone so playback uses your own network, then try again.';
   }
   if (AGE_GATE.test(text)) {
     return signedIn
@@ -229,7 +227,8 @@ export async function resolvePlayer(
 
   const { Utils, YT } = await import('youtubei.js/web');
   const candidates = clientsFor(videoId, signed).filter((c) => !skip.has(c)).slice(0, CLIENT_ATTEMPTS);
-  let lastReason = 'No YouTube client would play this track';
+  const refusal = lastRefusal.get(keyOf(videoId, signed));
+  let lastReason = refusal ? `No YouTube client would play this track (last: ${refusal})` : 'No YouTube client would play this track';
   let permanent: string | null = null;
   let ageGated = false;
 
@@ -273,4 +272,3 @@ export async function resolvePlayer(
   }
   throw new Error(lastReason);
 }
-

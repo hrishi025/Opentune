@@ -18,10 +18,10 @@ import { useRemoteConfig } from '@/config/remote';
 import { syncPublished } from '@/addons/client';
 import { isMobileBrowser } from '@/lib/platform';
 import { useUi } from '@/state/ui';
+import { getSafariRelayConfig } from '@/extension/safariRelayConfig';
 import { useKeyboardShortcuts } from './useKeyboardShortcuts';
 import { useNowPlayingTitle } from './useNowPlayingTitle';
 import { Banner, bannerButtonClass } from './Banner';
-import { useSafariYtAuth } from '@/extension/safariYtAuth';
 import { answered, due, usedToday, type Invitation } from './invitations';
 import { MobileTopBar } from './MobileTopBar';
 import { PlayerBar } from './PlayerBar';
@@ -163,7 +163,7 @@ export function AppShell() {
   // Locked behind the setup popup until the extension is in and allowed.
   const { locked, gate } = useAllowGate();
   const bannerDismissed = useUi((s) => s.installBannerDismissed);
-  const safariSignedIn = useSafariYtAuth((s) => s.auth.state === 'signed-in');
+  const safariRelay = getSafariRelayConfig();
   const dismissBanner = useUi((s) => s.dismissInstallBanner);
   const fullScreen = useUi((s) => s.fullScreen);
   // The full player stays up after it's asked to close, until it has folded back into the mini player.
@@ -187,17 +187,16 @@ export function AppShell() {
 
   let banner = null;
   const safariGuest = extension.state === 'present' && extension.extension.bridge.transport === 'backend';
-  if (safariGuest && !safariSignedIn && !bannerDismissed) {
+  if (safariGuest && !safariRelay.usingPhone) {
     banner = (
       <Banner
-        title="Sign in with YouTube to play songs."
-        detail="YouTube often blocks guest playback here. Approve NepTune on Google’s page; no password is typed here."
+        title="Connect your Android relay for Safari playback."
+        detail="Start NepTune Relay on your Android phone, then scan its QR code with this iPhone. No YouTube login needed."
         action={
           <PrefetchLink className={bannerButtonClass} to="/extension">
-            Sign In
+            Set Up
           </PrefetchLink>
         }
-        onDismiss={dismissBanner}
       />
     );
   } else if (!mobile && extension.state === 'missing' && !bannerDismissed && !locked) {
@@ -287,4 +286,3 @@ export function AppShell() {
     </div>
   );
 }
-

@@ -1,0 +1,6 @@
+.gradle/
+/build
+/app/build
+/local.properties
+# Built in CI from cloudflared's source (see .github/workflows/relay-android.yml).
+/app/src/main/jniLibs/

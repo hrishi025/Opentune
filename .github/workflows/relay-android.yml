@@ -1,0 +1,92 @@
+name: NepTune Relay Android
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "relay-android/**"
+      - ".github/workflows/relay-android.yml"
+      - "web/app/src/extension/safariRelayConfig.ts"
+      - "web/app/src/extension/safariBackend.ts"
+      - "web/app/src/extension/detect.ts"
+      - "web/app/src/playback/youtube/innertube.ts"
+      - "web/app/src/playback/youtube/engine.ts"
+      - "web/app/src/playback/youtube/resolver.ts"
+      - "web/app/src/playback/youtube/ShakaPlayerAdapter.ts"
+      - "web/app/src/pages/ExtensionPage.tsx"
+      - "web/app/src/shell/AppShell.tsx"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: relay-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build relay APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out NepTune
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.4"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-35 build-tools;35.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build pinned cloudflared for Android
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_commit="735442ba3f83806cb7e9c350d94b1b3904de1638" # cloudflared 2026.12.0
+          source_dir="$RUNNER_TEMP/cloudflared"
+          git init "$source_dir"
+          git -C "$source_dir" remote add origin https://github.com/cloudflare/cloudflared.git
+          git -C "$source_dir" fetch --depth=1 origin "$source_commit"
+          git -C "$source_dir" checkout --detach FETCH_HEAD
+          test "$(git -C "$source_dir" rev-parse HEAD)" = "$source_commit"
+          cp relay-android/cloudflared/neptune_android_dns.go "$source_dir/cmd/cloudflared/"
+
+          arm64_dir=relay-android/app/src/main/jniLibs/arm64-v8a
+          arm32_dir=relay-android/app/src/main/jniLibs/armeabi-v7a
+          mkdir -p "$arm64_dir" "$arm32_dir"
+
+          (
+            cd "$source_dir"
+            GOOS=android GOARCH=arm64 CGO_ENABLED=0 \
+              go build -tags "netgo osusergo" -trimpath -ldflags="-s -w" \
+              -o "$GITHUB_WORKSPACE/$arm64_dir/libcloudflared.so" ./cmd/cloudflared
+            GOOS=android GOARCH=arm GOARM=7 CGO_ENABLED=0 \
+              go build -tags "netgo osusergo" -trimpath -ldflags="-s -w" \
+              -o "$GITHUB_WORKSPACE/$arm32_dir/libcloudflared.so" ./cmd/cloudflared
+          )
+          chmod 755 "$arm64_dir/libcloudflared.so" "$arm32_dir/libcloudflared.so"
+
+      - name: Run relay tests and build APK
+        working-directory: relay-android
+        run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug
+
+      - name: Upload installable APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: NepTune-Relay-Android
+          path: relay-android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30

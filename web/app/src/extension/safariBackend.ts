@@ -72,7 +72,10 @@ async function toBridgeResponse(response: Response, requestedUrl: string): Promi
 export class SafariBackendBridge implements Bridge {
   readonly transport = 'backend' as const;
 
-  constructor(private readonly apiUrl: string) {}
+  constructor(
+    private readonly apiUrl: string,
+    private readonly accessKey: string | null = null,
+  ) {}
 
   async call<M extends BridgeMethod>(method: M, params: ParamsOf<M>, options?: CallOptions): Promise<ResultOf<M>> {
     switch (method) {
@@ -109,6 +112,7 @@ export class SafariBackendBridge implements Bridge {
     for (const [name, value] of Object.entries(params.headers ?? {})) {
       if (!IDENTITY_HEADERS.has(name.toLowerCase())) headers.set(name, value);
     }
+    if (this.accessKey) headers.set('X-NepTune-Relay-Key', this.accessKey);
 
     const controller = new AbortController();
     const timeoutMs = options?.timeoutMs ?? 25_000;

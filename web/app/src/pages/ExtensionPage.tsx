@@ -8,7 +8,7 @@ import { currentBrowser, downloadsFor, type Browser } from '@/extension/download
 import { useExtensionUpdate, usePublishedExtension } from '@/extension/useExtensionUpdate';
 import { useYtAuth, type YtAuthStatus } from '@/extension/useYtAuth';
 import { PrefetchLink } from '@/components/PrefetchLink';
-import { signInSafariYouTube, signOutSafariYouTube, useSafariYtAuth } from '@/extension/safariYtAuth';
+import { getSafariRelayConfig } from '@/extension/safariRelayConfig';
 import { DiscordIntegration, SpotifyIntegration } from './IntegrationSettings';
 import { settingsUi } from './settingsStyles';
 
@@ -37,62 +37,14 @@ function youtubeStatus(auth: YtAuthStatus): string | null {
 }
 
 /** One integration's state, honest about what this extension version can do. */
-function integrationStatus(status: ExtensionStatus, integration: Integration, auth: YtAuthStatus, safariSignedIn: boolean): string {
+function integrationStatus(status: ExtensionStatus, integration: Integration, auth: YtAuthStatus, usingPhoneRelay: boolean): string {
   if (status.state === 'checking') return 'Checking…';
   if (status.state === 'missing') return 'Needs the extension';
   if (!status.extension.info.capabilities.includes(integration.capability)) return 'Not available in this version yet';
   if (status.extension.bridge.transport === 'backend' && integration.capability === 'yt') {
-    return safariSignedIn ? 'Signed in with YouTube' : 'Guest playback · not signed in';
+    return usingPhoneRelay ? 'Android relay saved' : 'Phone relay not configured';
   }
   return (integration.capability === 'yt' && youtubeStatus(auth)) || integration.ready;
-}
-
-/** Safari guest mode's YouTube sign-in: Google's device page and a code, never a password or cookie here. */
-function SafariYouTubeSignIn() {
-  const auth = useSafariYtAuth((s) => s.auth);
-  return (
-    <>
-      <h2 className={settingsUi.sectionHeader}>YouTube account</h2>
-      <section className={settingsUi.group} aria-live="polite">
-        <div className={settingsUi.row}>
-          <span className={settingsUi.rowText}>
-            <span>
-              {auth.state === 'signed-in' ? 'Signed in with YouTube' : auth.state === 'pending' ? 'Waiting for approval…' : 'Not signed in'}
-            </span>
-            {auth.state === 'pending' && (
-              <span className={settingsUi.rowDetail}>
-                Open{' '}
-                <a className={settingsUi.inlineLink} href={auth.verificationUrl} target="_blank" rel="noreferrer">
-                  {auth.verificationUrl.replace(/^https:\/\//, '')}
-                </a>{' '}
-                and enter <strong className="text-primary tracking-wider select-all">{auth.userCode}</strong>
-              </span>
-            )}
-          </span>
-          <span className={settingsUi.value}>
-            {auth.state === 'signed-in' ? (
-              <button className={settingsUi.inlineButton} onClick={() => void signOutSafariYouTube()}>
-                Sign out
-              </button>
-            ) : (
-              <button
-                className={settingsUi.inlineButton}
-                disabled={auth.state === 'starting' || auth.state === 'pending'}
-                onClick={() => void signInSafariYouTube()}
-              >
-                {auth.state === 'starting' ? 'Starting…' : 'Sign in'}
-              </button>
-            )}
-          </span>
-        </div>
-      </section>
-      {auth.state === 'signed-out' && auth.error && <p className={settingsUi.footer}>Sign-in failed: {auth.error}</p>}
-      <p className={settingsUi.footer}>
-        YouTube often asks the playback server to prove it isn’t a bot. Signing in lets songs play anyway. You approve
-        it on Google’s own page; the token stays in this browser and is sent only to YouTube through the NepTune proxy.
-      </p>
-    </>
-  );
 }
 
 export default function ExtensionPage() {
@@ -104,7 +56,7 @@ export default function ExtensionPage() {
   const [updating, setUpdating] = useState(false);
   const downloads = [...DOWNLOADS].sort((a, b) => Number(b.browser === currentBrowser) - Number(a.browser === currentBrowser));
   const safariBackend = status.state === 'present' && status.extension.bridge.transport === 'backend';
-  const safariSignedIn = useSafariYtAuth((s) => s.auth.state === 'signed-in');
+  const safariRelay = getSafariRelayConfig();
   const installedBrowser: Browser | null =
     status.state === 'present' && !safariBackend
       ? (status.extension.info.browser === 'firefox' ? 'firefox' : 'chrome')
@@ -114,7 +66,7 @@ export default function ExtensionPage() {
 
   return (
     <div className={settingsUi.centered}>
-      <PageHeader title="NepTune Extension" back={{ to: '/settings', label: 'Settings' }} />
+      <PageHeader title={safariBackend ? 'Safari Playback' : 'NepTune Extension'} back={{ to: '/settings', label: 'Settings' }} />
       <div className={settingsUi.body}>
         <section className={settingsUi.group} aria-live="polite">
           <div className={settingsUi.row}>
@@ -125,7 +77,7 @@ export default function ExtensionPage() {
               {status.state === 'present' && (
                 <>
                   <span className={settingsUi.dot} aria-hidden="true" />
-                  {safariBackend ? 'Safari guest mode' : `Installed · v${status.extension.info.version}`}
+                  {safariBackend ? 'Safari web player' : `Installed · v${status.extension.info.version}`}
                 </>
               )}
             </span>
@@ -144,7 +96,9 @@ export default function ExtensionPage() {
               <span>Connection</span>
               <span className={settingsUi.value}>
                 {safariBackend
-                  ? 'Anonymous backend proxy · personal library unavailable'
+                  ? safariRelay.usingPhone
+                    ? `Android relay saved · ${new URL(safariRelay.apiUrl).hostname}`
+                    : 'Cloud proxy · may be blocked by YouTube'
                   : `${status.extension.bridge.transport === 'external' ? 'Direct' : 'Page relay'} · ${
                       status.extension.info.browser === 'firefox' ? 'Firefox' : 'Chromium'
                     }`}
@@ -180,11 +134,41 @@ export default function ExtensionPage() {
           </>
         )}
         <p className={settingsUi.footer}>
-          The extension does the networking and sign-in work a web page isn’t allowed to do. Addons and most lyric
-          providers work without it.
+          {safariBackend
+            ? 'On iPhone Safari, the Android relay sends YouTube playback requests through your own network. No YouTube login is needed. Addons and most lyric providers work without it.'
+            : 'The extension does the networking and sign-in work a web page isn’t allowed to do. Addons and most lyric providers work without it.'}
         </p>
 
-        {safariBackend && <SafariYouTubeSignIn />}
+        {safariBackend && (
+          <>
+            <h2 className={settingsUi.sectionHeader}>Android relay</h2>
+            <section className={settingsUi.group}>
+              <div className={settingsUi.row}>
+                <span className={settingsUi.rowText}>
+                  <span>{safariRelay.usingPhone ? 'Phone relay saved' : 'Phone relay not configured'}</span>
+                  <span className={settingsUi.rowDetail}>
+                    {safariRelay.usingPhone
+                      ? 'This iPhone remembers the relay URL and key in Safari.'
+                      : 'Start NepTune Relay on Android, then scan its QR code with this iPhone.'}
+                  </span>
+                </span>
+                <span className={settingsUi.value}>{safariRelay.usingPhone ? 'Saved' : 'Needed for playback'}</span>
+              </div>
+            </section>
+            <p className={settingsUi.footer}>
+              The player link contains a private relay key. Keep it to yourself; anyone with the link can use your phone’s
+              relay while it is running.
+            </p>
+            <p className={settingsUi.footer}>
+              The earlier YouTube sign-in could not unlock playback and is no longer used; NepTune removes its saved
+              browser token. If you approved it, review or revoke that access in{' '}
+              <a className={settingsUi.inlineLink} href="https://myaccount.google.com/connections" target="_blank" rel="noreferrer">
+                your Google Account connections
+              </a>
+              .
+            </p>
+          </>
+        )}
 
         {!safariBackend && (
           <>
@@ -235,7 +219,7 @@ export default function ExtensionPage() {
               ) : status.state === 'present' && integration.capability === 'discord' ? (
                 <DiscordIntegration />
               ) : (
-                <span className={settingsUi.value}>{integrationStatus(status, integration, auth, safariSignedIn)}</span>
+                <span className={settingsUi.value}>{integrationStatus(status, integration, auth, safariRelay.usingPhone)}</span>
               )}
             </div>
           ))}

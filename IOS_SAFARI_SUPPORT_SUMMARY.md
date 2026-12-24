@@ -1,25 +1,22 @@
-# iOS Safari support status
+# iOS Safari playback status
 
-The player can identify iOS Safari and select a separate anonymous proxy transport. The web/API builds pass, and the public Vercel health and YouTube bootstrap routes respond. This is an experimental compatibility path, not full extension parity; actual search and song playback in iOS Safari are still unverified.
+The Vercel proxy deploys and passes health checks, but YouTube blocks its data-center IP with a bot challenge. A YouTube TV device sign-in did not fix this: YouTube returned "The page needs to be reloaded." from the TV client and `INVALID_ARGUMENT` for the others. Anonymous YouTube requests from a home PC did return audio streams.
 
-## What the Safari path does
+The replacement path is `relay-android/`: an Android app runs the allowlisted proxy on the phone and exposes it through a temporary HTTPS Cloudflare Quick Tunnel. Scan the app's QR code from iPhone Safari; it opens the Pages player with the relay URL and a random access key, which are saved in that Safari profile. No YouTube sign-in is needed.
 
-- Proxies the player's anonymous YouTube Music/YouTube bootstrap and InnerTube requests through `api-server/`.
-- Proxies `googlevideo.com` requests used by the Shaka/SABR player, preserving byte ranges and binary request bodies.
-- Restricts upstream requests to HTTPS YouTube player paths and Google video hosts.
-- Uses the existing extension path unchanged on Chrome, Firefox, and desktop.
+## Relay behavior
 
-## What it does not do
+- The Java proxy listens only on `127.0.0.1`; cloudflared is the only path from the public tunnel.
+- It forwards anonymous YouTube player/API calls and Google video byte-range requests only.
+- It drops cookies and authorization headers, checks both the player origin and a per-install relay key, and allowlists HTTPS YouTube/GoogleVideo hosts and paths.
+- The Android foreground service holds CPU/Wi-Fi locks while active. The phone must remain powered and online; Android battery optimization and OEM task killers may still stop it.
+- Quick Tunnel links are temporary and change when the tunnel restarts. The QR link is a bearer secret; anyone with it can use the relay while it runs.
 
-- Safari mode is guest-only. It does not read Safari's YouTube cookies, accept Google cookies, sign requests, or access personal library data.
-- YouTube's internal endpoints are unofficial and can change or block data-center traffic. Vercel health does not prove that search or playback will work.
-- Proxy traffic passes through the configured API host. Do not use it for credentials or private account data.
-- The production API is public for the Pages app. An Origin allowlist is not authentication; non-browser clients can spoof an Origin header.
+## Limitations
 
-## Configuration
+- Quick Tunnels have no uptime guarantee and require network access to Cloudflare. A custom named tunnel/domain is a future option for a stable address.
+- YouTube's internal endpoints are unofficial and can change. Vercel health does not prove YouTube playback.
+- Safari playback through the Android app still needs a real Android/iPhone end-to-end test; this is not yet a claim of working release support.
+- This path is guest-only and does not enable a user's private library, likes, or playlists.
 
-The web app defaults to `https://api-server-five-gamma.vercel.app`. Override it at build time with `VITE_SAFARI_API_URL` if the API domain changes. The API must allow the page origin in `ALLOWED_ORIGINS` (default: `https://hrishi025.github.io`).
-
-The Vercel API must be publicly reachable on production URLs, while previews remain protected. Verify `/health` returns `status: ok` and `mode: anonymous`, then test a public search and track in iOS Safari. A successful Pages deployment only proves the site loads; it does not prove Safari playback works.
-
-Never paste Google cookies into the backend. The obsolete cookie/session prototype was removed.
+Never paste Google cookies or passwords into the proxy. The experimental YouTube device sign-in is removed from the Safari player; if it was approved earlier, remove the old browser token by reloading the updated player and revoke the account connection at `https://myaccount.google.com/connections`.
