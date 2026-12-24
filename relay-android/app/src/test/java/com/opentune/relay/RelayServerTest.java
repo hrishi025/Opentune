@@ -5,6 +5,9 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -85,6 +88,30 @@ public class RelayServerTest {
         assertEquals(204, connection.getResponseCode());
         assertEquals("content-type,range,x-neptune-relay-key", connection.getHeaderField("Access-Control-Allow-Headers"));
         assertEquals(ORIGIN, connection.getHeaderField("Access-Control-Allow-Origin"));
+    }
+
+    @Test
+    public void responseCopyRejectsUpstreamBodyShorterThanContentLength() throws Exception {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+        try {
+            server.copyResponseBody(new ByteArrayInputStream(new byte[]{1, 2, 3}), output, 4);
+            throw new AssertionError("Expected an incomplete upstream response to fail");
+        } catch (EOFException e) {
+            assertTrue(e.getMessage().contains("3 of 4 bytes"));
+            assertEquals(3, output.size());
+        }
+    }
+
+    @Test
+    public void responseCopyStopsAtTheDeclaredContentLength() throws Exception {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+        long copied = server.copyResponseBody(new ByteArrayInputStream(new byte[]{1, 2, 3, 4}), output, 3);
+
+        assertEquals(3, copied);
+        assertEquals(3, output.size());
+        assertEquals(3, server.bytesServed());
     }
 
     private HttpURLConnection open(String path, String origin) throws Exception {

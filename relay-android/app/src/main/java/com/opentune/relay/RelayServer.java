@@ -2,6 +2,7 @@ package com.opentune.relay;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -9,7 +10,6 @@ import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
-import java.net.SocketException;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
@@ -49,6 +49,8 @@ public final class RelayServer {
     private static final Set<Integer> REDIRECT_CODES = setOf(301, 302, 303, 307, 308);
     private static final int MAX_HEADER_BYTES = 64 * 1024;
     private static final int MAX_BODY_BYTES = 8 * 1024 * 1024;
+    private static final int API_READ_TIMEOUT_MS = 30_000;
+    private static final int STREAM_READ_TIMEOUT_MS = 120_000;
 
     private final Set<String> allowedOrigins;
     private final byte[] relayKey;
@@ -237,8 +239,15 @@ public final class RelayServer {
             return;
         }
         try {
-            pipeResponse(upstream, request, out, corsOrigin);
-            listener.onRequest((stream ? "media " : "api ") + upstream.getResponseCode() + " " + target.getHost() + target.getPath());
+            long bytes = pipeResponse(upstream, request, out, corsOrigin);
+            listener.onRequest((stream ? "media " : "api ") + upstream.getResponseCode() + " "
+                    + target.getHost() + target.getPath() + " · " + bytes + " bytes");
+        } catch (DownstreamDisconnectedException e) {
+            listener.onRequest((stream ? "media" : "api") + " downstream disconnected");
+        } catch (IOException e) {
+            String failure = e instanceof EOFException ? "truncated response" : e.getClass().getSimpleName();
+            listener.onRequest((stream ? "media" : "api") + " failed: " + failure);
+            throw e;
         } finally {
             upstream.disconnect();
         }
@@ -315,7 +324,8 @@ public final class RelayServer {
             connection.setInstanceFollowRedirects(false);
             connection.setUseCaches(false);
             connection.setConnectTimeout(15_000);
-            connection.setReadTimeout(30_000);
+            // SABR/media responses can be paced; metadata requests should still fail quickly.
+            connection.setReadTimeout(stream ? STREAM_READ_TIMEOUT_MS : API_READ_TIMEOUT_MS);
             connection.setRequestMethod(method);
             for (Map.Entry<String, String> header : forwardedHeaders(request, current, stream).entrySet()) {
                 connection.setRequestProperty(header.getKey(), header.getValue());
@@ -344,7 +354,7 @@ public final class RelayServer {
         throw new IOException("Too many upstream redirects");
     }
 
-    private void pipeResponse(HttpURLConnection upstream, Request request, OutputStream out, String corsOrigin) throws IOException {
+    private long pipeResponse(HttpURLConnection upstream, Request request, OutputStream out, String corsOrigin) throws IOException {
         int status = upstream.getResponseCode();
         StringBuilder head = new StringBuilder("HTTP/1.1 ").append(status).append(' ').append(reason(status)).append("\r\n");
         appendCors(head, corsOrigin);
@@ -356,25 +366,58 @@ public final class RelayServer {
             head.append(name).append(": ").append(value).append("\r\n");
         }
         head.append("Connection: close\r\n\r\n");
-        out.write(head.toString().getBytes(StandardCharsets.ISO_8859_1));
+        try {
+            out.write(head.toString().getBytes(StandardCharsets.ISO_8859_1));
+        } catch (IOException e) {
+            throw new DownstreamDisconnectedException(e);
+        }
 
         boolean noBody = "HEAD".equals(request.method) || status == 204 || status == 304;
         InputStream body = noBody ? null : (status >= 400 ? upstream.getErrorStream() : upstream.getInputStream());
+        long bytes = 0;
         if (body != null) {
+            long contentLength = length == null ? -1 : parseLong(length);
             try (InputStream in = body) {
-                byte[] buffer = new byte[64 * 1024];
-                long remaining = length == null || parseLong(length) < 0 ? Long.MAX_VALUE : parseLong(length);
-                int read;
-                while (remaining > 0 && (read = in.read(buffer, 0, (int) Math.min(buffer.length, remaining))) != -1) {
-                    out.write(buffer, 0, read);
-                    bytesOut.addAndGet(read);
-                    remaining -= read;
-                }
-            } catch (SocketException e) {
-                // The player cancelled the range; nothing more to send.
+                bytes = copyResponseBody(in, out, contentLength);
             }
         }
-        out.flush();
+        try {
+            out.flush();
+        } catch (IOException e) {
+            throw new DownstreamDisconnectedException(e);
+        }
+        return bytes;
+    }
+
+    long copyResponseBody(InputStream in, OutputStream out, long expectedLength) throws IOException {
+        byte[] buffer = new byte[64 * 1024];
+        boolean knownLength = expectedLength >= 0;
+        long remaining = knownLength ? expectedLength : Long.MAX_VALUE;
+        long copied = 0;
+        while (remaining > 0) {
+            int read = in.read(buffer, 0, (int) Math.min(buffer.length, remaining));
+            if (read == -1) {
+                if (knownLength && remaining > 0) {
+                    throw new EOFException("Upstream closed after " + copied + " of " + expectedLength + " bytes");
+                }
+                break;
+            }
+            try {
+                out.write(buffer, 0, read);
+            } catch (IOException e) {
+                throw new DownstreamDisconnectedException(e);
+            }
+            copied += read;
+            bytesOut.addAndGet(read);
+            if (knownLength) remaining -= read;
+        }
+        return copied;
+    }
+
+    private static final class DownstreamDisconnectedException extends IOException {
+        DownstreamDisconnectedException(IOException cause) {
+            super("Downstream disconnected", cause);
+        }
     }
 
     // ---- HTTP plumbing -----------------------------------------------------------------------

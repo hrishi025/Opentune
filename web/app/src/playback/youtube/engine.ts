@@ -127,7 +127,8 @@ export class YouTubeEngine {
         bufferingGoal: 120,
         rebufferingGoal: 0.01,
         bufferBehind: 300,
-        retryParameters: { maxAttempts: 1, baseDelay: 1000, backoffFactor: 1, fuzzFactor: 0.5, timeout: 30_000 },
+        // SABR/media responses can be paced or long-lived; a 30s timeout cuts off otherwise healthy audio.
+        retryParameters: { maxAttempts: 1, baseDelay: 1000, backoffFactor: 1, fuzzFactor: 0.5, timeout: 120_000 },
         // A refusal is handled by moving to the next client (onShakaError);
         // retrying it would only collect more 403s.
         failureCallback: (error: shaka.util.Error) => {
