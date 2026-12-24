@@ -97,7 +97,7 @@ jobs:
         run: |
           set -uo pipefail
           log="$RUNNER_TEMP/gradle-build.log"
-          if ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug 2>&1 | tee "$log"; then
+          if bash ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug 2>&1 | tee "$log"; then
             echo "Relay tests, lint, and APK build passed."
           else
             status=$?
